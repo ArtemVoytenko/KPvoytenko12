@@ -13,23 +13,23 @@
 #include <time.h>
 #include <locale.h>
 
-#define EPS 1e-9      /* допуск для сравнения дробных: ошибка double около 1e-15, берём с запасом */
+#define EPS 1e-9      /* маленькое число, используемое как допуск при сравнении вещественных чисел */
 #define KOL_10 10     /* в пункте 7 нужно ровно 10 значений */
 #define G_W 60        /* ширина графика в символах, как в работе 22 */
-#define G_H 20        /* высота графика в строках */
+#define G_H 40        /* высота графика в строках */
 
 /* Указатель на функцию */
 typedef double (*TFun)(double x);
 
 /* Прототипы функций */
-double Y(double x);
-double V(double x);
-int func_odz(TFun f, double x);
-double func_znach(TFun f, double x);
-int func_posl_nomer(double xn, double xk, double h, int type);
-int func_stolb(double x, double x0, double x1);
-int func_stroka(double y, double ymin, double ymax);
-double func_rand(double xmin, double xmax);
+double Y(double x); // Функция вычисления первой функции Y(x)
+double V(double x); // Функция вычисления второй функции V(x)
+int func_odz(TFun f, double x); // Проверка, входит ли аргумент x в область допустимых значений функции
+double func_znach(TFun f, double x); // Вычисление значения выбранной функции в точке x
+int func_posl_nomer(double xn, double xk, double h, int type); // Определение номера последней точки таблицы с учётом типа промежутка
+int func_stolb(double x, double x0, double x1); // Определение столбца точки на графике
+int func_stroka(double y, double ymin, double ymax); // Определение строки точки на графике
+double func_rand(double xmin, double xmax); // Генерация случайного вещественного числа в заданном диапазоне
 
 int main(void)
 {
@@ -37,7 +37,7 @@ int main(void)
     int fn;                    /* выбор функции в пунктах 5-8: 1 - Y, 2 - V */
     int type;                  /* тип промежутка 1-4 */
     int n;                     /* сколько значений x */
-    int i, j;
+	int i, j;                  /* счетчики циклов */
     int i_start, i_end;        /* номера первой и последней точки таблицы */
     double x, xn, xk, h;       /* аргумент, границы, шаг */
     TFun f;                    /* выбранная функция */
@@ -144,65 +144,116 @@ int main(void)
             break;
 
         case 5:
-            printf("Введите x_n, x_k: ");
-            scanf("%lf %lf", &xn, &xk);
-            if (xn >= xk)
             {
-                printf("Ошибка: нужно x_n < x_k!\n");
+                int SCREENW = G_W, SCREENH = G_H; // размер поля вывода в символах
+                char screen[G_W][G_H];
+                double hx, hy;
+                int xz, yz;
+
+                printf("Введите x_n, x_k: ");
+                scanf("%lf %lf", &xn, &xk);
+
+                if (xn >= xk)
+                {
+                    printf("Ошибка: нужно x_n < x_k!\n");
+                    break;
+                }
+
+                /* расчет значений функции и поиск минимального и максимального */
+                found = 0;
+                ymin = 0;
+                ymax = 0;
+                hx = (xk - xn) / (SCREENW - 1);
+
+                for (j = 0, x = xn; j < SCREENW; ++j, x += hx)
+                {
+                    valid[j] = func_odz(f, x);
+
+                    if (valid[j] == 1)
+                    {
+                        y[j] = func_znach(f, x);
+
+                        if (y[j] < ymin)
+                            ymin = y[j];
+
+                        if (y[j] > ymax)
+                            ymax = y[j];
+
+                        found = 1;
+                    }
+                }
+
+                if (found == 0)
+                {
+                    printf("Нет допустимых точек для построения графика!\n");
+                    break;
+                }
+
+                /* защита от деления на ноль для постоянной функции */
+                if (fabs(ymax - ymin) < EPS)
+                {
+                    ymin -= 1.0;
+                    ymax += 1.0;
+                }
+
+                hy = (ymax - ymin) / (SCREENH - 1);
+
+                /* положение осей; -1 означает, что ось не попадает в поле */
+                xz = -1;
+                if (xn <= 0.0 && xk >= 0.0)
+                    xz = (int)floor((0.0 - xn) / hx + 0.5);
+
+                yz = -1;
+                if (ymin <= 0.0 && ymax >= 0.0)
+                    yz = (int)floor(ymax / hy + 0.5);
+
+                /* построение осей и заполнение массива пробелами */
+                for (j = 0; j < SCREENH; ++j)
+                {
+                    for (i = 0; i < SCREENW; ++i)
+                    {
+                        if (j == yz && i == xz)
+                            screen[i][j] = '+';
+                        else if (j == yz)
+                            screen[i][j] = '-';
+                        else if (i == xz)
+                            screen[i][j] = '|';
+                        else
+                            screen[i][j] = ' ';
+                    }
+                }
+
+                /* определение положения значений функции на поле вывода */
+                for (i = 0; i < SCREENW; ++i)
+                {
+                    if (valid[i] == 1)
+                    {
+                        j = (int)floor((ymax - y[i]) / hy + 0.5);
+
+                        if (j < 0)
+                            j = 0;
+                        if (j >= SCREENH)
+                            j = SCREENH - 1;
+
+                        screen[i][j] = '*';
+                    }
+                }
+
+                /* печать массива символов */
+                printf("\nymax = %e\n", ymax);
+
+                for (j = 0; j < SCREENH; ++j)
+                {
+                    for (i = 0; i < SCREENW; ++i)
+                        putchar(screen[i][j]);
+
+                    putchar('\n');
+                }
+
+                printf("ymin = %e\n", ymin);
+                printf("x от %.3lf до %.3lf\n", xn, xk);
                 break;
             }
-            /* считаем значения один раз и находим наименьшее и наибольшее */
-            found = 0;
-            ymin = 0;
-            ymax = 0;
-            for (j = 0; j < G_W; j++)
-            {
-                x = xn + j * (xk - xn) / (G_W - 1);
-                valid[j] = func_odz(f, x);
-                if (valid[j] == 1)
-                {
-                    y[j] = func_znach(f, x);
-                    if (found == 0 || y[j] < ymin)
-                        ymin = y[j];
-                    if (found == 0 || y[j] > ymax)
-                        ymax = y[j];
-                    found = 1;
-                }
-            }
-            if (found == 0)
-            {
-                printf("Нет допустимых точек для построения графика!\n");
-                break;
-            }
-            c0 = -1;
-            if (xn <= 0 && xk >= 0)
-                c0 = func_stolb(0, xn, xk);
-            r0 = -1;
-            if (ymin <= 0 && ymax >= 0)
-                r0 = func_stroka(0, ymin, ymax);
-
-            printf("\nymax = %e\n", ymax);
-            for (i = 0; i < G_H; i++)
-            {
-                for (j = 0; j < G_W; j++)
-                {
-                    if (valid[j] == 1 && func_stroka(y[j], ymin, ymax) == i)
-                        printf("*");
-                    else if (j == c0 && i == r0)
-                        printf("+");
-                    else if (j == c0)
-                        printf("|");
-                    else if (i == r0)
-                        printf("-");
-                    else
-                        printf(" ");
-                }
-                printf("\n");
-            }
-            printf("ymin = %e\n", ymin);
-            printf("x от %.3lf до %.3lf\n", xn, xk);
-            break;
-
         case 6:
             printf("Сколько значений x будете вводить: ");
             scanf("%d", &n);
